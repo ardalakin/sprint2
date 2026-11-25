@@ -1,12 +1,74 @@
-# Kampüs Etkinlik Backend REST API — Sprint 8 (MongoDB & Mongoose)
+# Kampüs Etkinlik Backend REST API — Sprint 9 (Tam CRUD & Sorgular)
 
-Bu proje, **Sprint 8** kapsamında geliştirilmiş Node.js + Express + MongoDB (Mongoose) tabanlı bir REST API uygulamasıdır. Kampüs etkinlik verilerini MongoDB Atlas bulut veritabanında kalıcı (persistent) olarak saklar ve JSON olarak sunar.
+Bu proje, **Sprint 9** kapsamında geliştirilmiş Node.js + Express + MongoDB (Mongoose) tabanlı tam teşekküllü bir REST API uygulamasıdır. Kampüs etkinlik verilerini MongoDB Atlas bulut veritabanında kalıcı (persistent) olarak saklar, arama (`?search=`), kategori filtreleme (`?category=`), yaklaşan etkinlikleri sıralama (`/events/upcoming`), kısmi güncelleme (`PATCH /events/:id`) ve silme (`DELETE /events/:id`) işlemlerini tam olarak destekler.
 
-Öğrenci Numarası: **2311012038**
+- **Öğrenci Adı Soyadı:** Erol Arda Akın
+- **Öğrenci Numarası:** `2311012038`
+- **Sprint:** Sprint 9 — Tam CRUD, PATCH, DELETE ve Sorgular
+- **Test Başarısı:** 18 İstek, 45 Test, 0 Hata (%100 Geçti)
 
 ---
 
-## Kurulum ve Çalıştırma
+## 📋 REST Sözleşmesi Tablosu
+
+| Metot | Endpoint | Amaç | Başarılı Yanıt | Hata Yanıtı | Durum |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **GET** | `/health` | Sunucu sağlık kontrolü ve öğrenci no | `200 OK` (`status: ok`, `student`) | — | Tamamlandı |
+| **GET** | `/events` | Etkinlik arama & filtreleme (`?search=&category=`) | `200 OK` (Tarihe göre artan sıralı) | — | Çalışıyor |
+| **GET** | `/events/upcoming` | Bugün ve sonrası etkinlikler (en yakın önce) | `200 OK` (Tarih ve saate göre artan) | — | Çalışıyor |
+| **GET** | `/events/:id` | Tekil etkinlik detayı getirme | `200 OK` | `404 Not Found` | Çalışıyor |
+| **POST** | `/events` | Yeni etkinlik oluşturma | `201 Created` (`_id` üretilir) | `400 Bad Request` | Çalışıyor |
+| **PATCH** | `/events/:id` | Etkinlik kısmi güncelleme | `200 OK` (Güncellenmiş kayıt döner) | `400`, `404` | Çalışıyor |
+| **DELETE** | `/events/:id` | Etkinlik silme | `204 No Content` (Gövde yok) | `404 Not Found` | Çalışıyor |
+
+---
+
+## 🚀 Sprint 9 Özellikleri ve Mimari
+
+1. **Tarih Formatı (`"GG-AA-YYYY"`):**
+   - API seviyesinde `"15-10-2026"` gibi `"GG-AA-YYYY"` biçimi kabul edilir ve döndürülür.
+   - MongoDB veritabanında sıralama ve karşılaştırmaların doğru çalışması için yerel JavaScript `Date` nesnesi olarak saklanır.
+   - `src/utils/date.js` modülü (`parseDate`, `formatDate`, `todayStart`) ve Mongoose şemasındaki `get`/`set` kancaları ile `toJSON: { getters: true }` kullanılmıştır.
+
+2. **Sabit Rota Önceliği:**
+   - Express yukarıdan aşağıya eşleştirme yaptığı için `GET /events/upcoming` rotası, `GET /events/:id` parametrik rotasından önce tanımlanmıştır. Böylece `/upcoming` bir `id` olarak algılanmaz.
+
+3. **Kısmi Güncelleme (`PATCH /events/:id`):**
+   - Boş gövde (`{}`) gönderildiğinde `400 Body is empty` döner.
+   - Korumalı alanlar (`_id`, `createdAt`, `updatedAt`, `__v`) değiştirilmeye çalışıldığında `400 <alan> cannot be changed` döner.
+   - `findByIdAndUpdate` metodunda `returnDocument: "after"` ile güncellenmiş belge döner; `runValidators: true` ile şema kuralları (enum, minlength, trim vb.) işletilir.
+   - Geçersiz tarih veya şema ihlalinde `400`, olmayan/geçersiz id'de `404 Not Found` döner.
+
+4. **Silme İşlemi (`DELETE /events/:id`):**
+   - Başarılı silmede HTTP `204 No Content` durum kodu ile gövdesiz (`res.status(204).end()`) yanıt verilir.
+   - Aynı silme isteği tekrar yapıldığında veya geçersiz id girildiğinde `404 Not Found` döner.
+
+5. **Arama ve Filtreleme (`GET /events` & `/events/upcoming`):**
+   - `?search=` parametresi ile büyük/küçük harf duyarsız (`$options: "i"`) başlık araması yapılır. Özel regex karakterleri (`(`, `*`, `?` vb.) sanitizasyon ile kaçırılarak 500 hataları engellenir.
+   - `?category=` parametresi ile kategoriye göre filtreleme yapılır.
+   - `/events/upcoming` rotası `todayStart()` ile bugünden itibaren olan etkinlikleri `{ date: 1, time: 1 }` şeklinde sıralar. Geçmiş etkinlikler filtrelenir.
+
+---
+
+## ⚠️ Standart Hata Formatı
+
+Tüm hata yanıtları standart JSON yapısındadır:
+
+```json
+{
+  "error": {
+    "message": "Açıklayıcı hata mesajı"
+  }
+}
+```
+
+* **Bulunamayan Etkinlik / Geçersiz ID:** `404 Not Found` $\rightarrow$ `{"error": {"message": "Event not found"}}`
+* **Doğrulama & Veri Hatası:** `400 Bad Request` $\rightarrow$ `{"error": {"message": "..."}}`
+* **Sunucu Hatası:** `500 Server error` $\rightarrow$ `{"error": {"message": "Server error"}}`
+
+---
+
+## 🛠️ Kurulum ve Çalıştırma
 
 ### 1. Bağımlılıkları Yükleme
 ```bash
@@ -14,78 +76,40 @@ cd backend
 npm install
 ```
 
-### 2. Ortam Değişkeni (.env) Yapılandırması
+### 2. Çevre Değişkenleri (.env)
 `.env.example` dosyasını `.env` olarak kopyalayın:
 ```bash
 cp .env.example .env
 ```
-`.env` içeriği (örnek):
-```env
-PORT=3000
-MONGODB_URI=mongodb+srv://<kullanici>:<sifre>@cluster0.xxxxx.mongodb.net/kampus?retryWrites=true&w=majority&appName=Cluster0
-```
+`.env` içeriğinde Atlas bağlantı URI'si tanımlanır. Gerçek `.env` dosyası asla repoya eklenmez (`.gitignore` ile korunur).
 
-> **Önemli Güvenlik Kuralı:** `.env` dosyası ve gerçek veritabanı şifresi asla Git reposuna eklenmez (`.gitignore` ile korunur).
-
-### 3. Veritabanını Örnek Veriyle Doldurma (Seed)
-Veritabanına başlangıçtaki 6 özgün etkinliği yüklemek için:
+### 3. Veritabanını Doldurma (Seed)
+Geçmiş ve gelecek tarihleri içeren 6 adet özgün etkinliği yüklemek için:
 ```bash
 npm run seed
 ```
-*(Her çalıştırmada önceki kayıtları temizleyip tam 6 kayıt ekler).*
+*(Her çalıştırmada önce koleksiyonu temizler, ardından 6 etkinliği ekler).*
 
 ### 4. Sunucuyu Başlatma
-Geliştirme modunda (watch mode):
 ```bash
 npm run dev
 ```
+Sunucu varsayılan olarak `http://localhost:3000` portunda çalışır.
 
-Doğrudan çalıştırmak için:
+---
+
+## 🧪 Postman & Newman Testleri
+
+Dersin resmi test koleksiyonu olan `https://webdersi.vercel.app/test.json` ile tüm testler çalıştırılmış ve tam başarı elde edilmiştir.
+
+### Newman ile Terminalden Doğrulama:
 ```bash
-npm start
+newman run https://webdersi.vercel.app/test.json
 ```
 
-Sunucu varsayılan olarak `http://localhost:3000` adresinde ayağa kalkar.
+### Test Sonuç Özeti (`backend/requests/run-results.json`):
+- **Toplam İstek (Requests):** 18 (18 Başarılı, 0 Hata)
+- **Toplam Doğrulama (Assertions):** 45 (45 Başarılı, 0 Hata)
+- **Başarı Oranı:** %100
 
----
-
-## REST Sözleşmesi Tablosu
-
-| Metot | Endpoint | Amaç | Başarılı | Hata | Durum |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **GET** | `/health` | Sunucu sağlık kontrolü ve öğrenci no | `200 OK` | — | Tamamlandı |
-| **GET** | `/events` | Etkinlik listesini getir (`?category=` isteğe bağlı filtre) | `200 OK` | `500 Server error` | Sprint 8 (MongoDB) |
-| **GET** | `/events/:id` | Tek etkinlik getir (MongoDB `_id`) | `200 OK` | `404 Not Found` | Sprint 8 (MongoDB) |
-| **POST** | `/events` | Yeni etkinlik oluştur (`title`, `category`, `date` zorunlu) | `201 Created` | `400 Bad Request` | Sprint 8 (MongoDB) |
-| **PATCH** | `/events/:id` | Etkinlik güncelle | `200 OK` | `400`, `404` | Sprint 9 |
-| **DELETE** | `/events/:id` | Etkinlik sil | `204 No Content` | `404 Not Found` | Sprint 9 |
-
----
-
-## Hata Yanıt Formatı
-
-Tüm hata yanıtları standart olarak aşağıdaki JSON formatında döndürülür:
-
-```json
-{
-  "error": {
-    "message": "Hata açıklaması"
-  }
-}
-```
-
-* **Bulunamayan etkinlik veya rota / Geçersiz ID:** `404 Not Found` $\rightarrow$ `{"error": {"message": "Event not found"}}`
-* **Mongoose Schema Doğrulama Hatası:** `400 Bad Request` $\rightarrow$ `{"error": {"message": "Event validation failed: ..."}}`
-* **Beklenmeyen Hata (Hata Middleware):** `500 Internal Server Error` $\rightarrow$ `{"error": {"message": "Server error"}}`
-
----
-
-## Postman İstekleri (Collection)
-
-Otomatik test ve doğrulama için kullanılan 6 istek ([`requests/kampus-api.json`](requests/kampus-api.json)):
-1. `GET http://localhost:3000/health` (200 OK — `student: "2311012038"`)
-2. `GET http://localhost:3000/events` (200 OK — MongoDB'den 6 kayıt, `_id`, `createdAt`, `updatedAt` ile)
-3. `GET http://localhost:3000/events/<_id>` (200 OK — Listeden alınan gerçek MongoDB `_id`)
-4. `GET http://localhost:3000/events/yok` (404 Not Found — `isValidObjectId` kontrolü ile 500 değil 404)
-5. `POST http://localhost:3000/events` (201 Created — Tam JSON gövdesi ile veritabanına ekleme)
-6. `POST http://localhost:3000/events` (400 Bad Request — Sadece `title` gönderilerek şema doğrulama testi)
+Postman Collection Runner sonuçları [`backend/requests/run-results.json`](requests/run-results.json) dosyasına kaydedilmiştir.
