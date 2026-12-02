@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import authRoutes from "./routes/auth-routes.js";
 import eventRoutes from "./routes/event-routes.js";
 
 const app = express();
@@ -10,8 +11,11 @@ app.use(express.json()); // body -> req.body
 // İstek loglama middleware'i
 app.use((req, res, next) => {
   console.log(`[${new Date().toLocaleTimeString("tr-TR")}] ${req.method} ${req.url}`);
-  if (req.method === "POST" || req.method === "PATCH") {
-    console.log("  Gövde (Body):", req.body);
+  if ((req.method === "POST" || req.method === "PATCH") && req.body) {
+    const safeBody = "password" in req.body
+      ? { ...req.body, password: "***" }
+      : req.body;
+    console.log("  Gövde (Body):", safeBody);
   }
   next();
 });
@@ -22,6 +26,7 @@ app.get("/", (req, res) => {
     message: "Kampüs Etkinlik API Aktif",
     endpoints: {
       health: "/health",
+      auth: "/auth",
       events: "/events"
     }
   });
@@ -36,6 +41,7 @@ app.get("/health", (req, res) => {
   });
 });
 
+app.use("/auth", authRoutes);
 app.use("/events", eventRoutes);
 
 app.use((req, res) => {
